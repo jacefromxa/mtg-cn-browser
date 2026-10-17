@@ -6,7 +6,7 @@ import vm from "node:vm";
 
 const SCRIPT_PATH = fileURLToPath(new URL("../mtg-cn-browser.user.js", import.meta.url));
 const SCRIPT = readFileSync(SCRIPT_PATH, "utf8");
-const CACHE_KEY = "mtg-cn-browser-api5-cache";
+const CACHE_KEY = "mtg-cn-browser-api6-cache";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function makeElement(tagName = "div") {

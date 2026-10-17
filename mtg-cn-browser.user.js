@@ -3,7 +3,7 @@
 // @name:zh-CN   万智牌中文悬浮翻译助手
 // @name:en      mtg-cn-browser
 // @namespace    https://play.manabrew.app/
-// @version      1.6.0
+// @version      1.6.1
 // @description  在 Manabrew、MTGGoldfish、MTGDecks.net、Scryfall、EDHREC、Moxfield、MTGTop8、CubeCobra 悬停 MTG 卡牌时显示简体中文翻译浮窗——卡名、类别、规则文本、风味文字、费用、攻防（含 MTG 符号图标）。
 // @description:zh-CN 在 Manabrew、MTGGoldfish、MTGDecks.net、Scryfall、EDHREC、Moxfield、MTGTop8、CubeCobra 悬停万智牌卡牌时显示简体中文翻译浮窗——卡名、类别、规则文本、风味文字、费用（右上角）、攻防（右下角，*/* 形式），MTG 符号图标。
 // @description:en Show Simplified Chinese card info on hover for Manabrew, MTGGoldfish, MTGDecks.net, Scryfall, EDHREC, Moxfield, MTGTop8 and CubeCobra — name, type, rules text, flavor text, cost (top-right), P/T (bottom-right), and MTG mana-symbol icons.
@@ -68,8 +68,10 @@
   // again so name-only API results from before their expiry timestamp existed
   // are discarded once. v1.5.0 separates exact print caches so flavor text
   // from one printing cannot leak into another. (v0.9.1 bumped mtg-cn-browser-api- →
-  // mtg-cn-browser-api2- for wrong-card name leakage.)
-  var API_CACHE_PREFIX = 'mtg-cn-browser-api5-';
+  // mtg-cn-browser-api2- for wrong-card name leakage.) v1.6.1 bumped api5- → api6-
+  // so cached name-only misses that could mask a card's real translation are
+  // discarded once and re-queried.
+  var API_CACHE_PREFIX = 'mtg-cn-browser-api6-';
   var LEGACY_API_CACHE_PREFIX = 'mbrw-api5-';
 
   // --- Site detection ------------------------------------------------------
@@ -654,11 +656,16 @@
   // endpoint 404s or mismatches.
   function fuzzyQueryMtgch(name) {
     var enc = encodeURIComponent(name);
-    return fetchVia('https://mtgch.com/api/v1/card-names/?q=' + enc + '&size=1')
-      .then(function (r) { return r.ok ? r.json() : Promise.reject(r); })
-      .then(function (d) {
-        // /card-names is a clean name lookup — its top hit is the card we want.
-        var zhName = ((d.items || [])[0] || {}).translated_name || null;
+    // /card-names is a clean name lookup whose top hit is the card we want, but
+    // the endpoint is best-effort: it has been observed to 404, and the /result
+    // step below carries the same translated name (atomic_translated_name), so
+    // a /card-names failure must not abort the whole lookup.
+    var lookupName = fetchVia('https://mtgch.com/api/v1/card-names/?q=' + enc + '&size=1')
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .catch(function () { return null; })
+      .then(function (d) { return (d && (d.items || [])[0] || {}).translated_name || null; });
+    return lookupName
+      .then(function (zhName) {
         // /result is fuzzy AND paginated: with page_size=1 the first page can
         // be a different card (e.g. "reanimate" → "Madame Hydra, Reanimated"
         // while the real Reanimate sits on a later page). Ask for a large page
@@ -738,6 +745,14 @@
   }
 
   // --- Core lookup --------------------------------------------------------
+
+  // True when a name is an actual Chinese translation, not the English
+  // fallback the DB build stores for cards that have no translation yet
+  // (translation-pending spoilers, some tokens). Such a local entry must not
+  // shadow the API, which can still supply the real Chinese name.
+  function isTranslatedName(name) {
+    return typeof name === 'string' && /[\u3400-\u9FFF\uF900-\uFAFF]/.test(name);
+  }
 
   function lookupCard(cardName, identity) {
     if (!cardName) return Promise.resolve(null);
@@ -1082,6 +1097,7 @@
   // from mtgch in the background.
   function cardNeedsUpgrade(card, identity) {
     if (!card) return false;
+    if (!isTranslatedName(card.n)) return true; // name is still the English fallback — ask the API
     var y = String(card.y || '');
     var isLand = /地|Land/.test(y);
     var isToken = /衍生/.test(y); // tokens have no mana cost by nature
@@ -1118,6 +1134,9 @@
       if (merged.l == null && result.l != null) { merged.l = result.l; changed = true; }
       if (merged.d == null && result.d != null) { merged.d = result.d; changed = true; }
       if (!merged.n) { merged.n = result.n || cardName; changed = true; }
+      else if (!isTranslatedName(merged.n) && isTranslatedName(result.n)) {
+        merged.n = result.n; changed = true; // replace the English fallback with the real translation
+      }
       if (!changed) return; // API had nothing this card was missing
       if (cur._src === 'local' && result._src === 'scryfall') merged._src = 'local+scryfall';
       else merged._src = cur._src === 'local' ? 'local+api' : (result._src || cur._src || '');
@@ -2591,6 +2610,8 @@
     fetchDBResponse: fetchDBResponse,
     getCachedApiResult: getCachedApiResult,
     loadApiCache: loadApiCache,
+    isTranslatedName: isTranslatedName,
+    cardNeedsUpgrade: cardNeedsUpgrade,
   };
 
   // --- Init ---------------------------------------------------------------

@@ -40,10 +40,35 @@ const OUT_PATH = path.join(DIST_DIR, "en2zhs.json.gz");
 
 // magic-cards-zhs double-escapes line breaks: the JSON carries the two
 // characters backslash backslash before 'n', meaning the source generator
-// stringified the text twice. Undo that to get real newlines.
+// stringified the text twice. Undo that to get real newlines. A literal quote
+// in the text is likewise double-escaped to backslash quote after parsing, so
+// drop that redundant backslash too.
 function unescapeZhsText(text) {
   if (!text) return text;
-  return text.replace(/\\\\n/g, "\n").replace(/\\n/g, "\n");
+  return text.replace(/\\\\n/g, "\n").replace(/\\n/g, "\n").replace(/\\"/g, '"');
+}
+
+// Parse one JSONL record from a magic-cards-zhs file. The upstream files
+// occasionally double-escape a quote: a literal backslash + quote in the card
+// text lands in the file as two backslashes followed by a quote ("\\""), which
+// is not valid JSON — the parser reads the first two backslashes as one escaped
+// backslash and then the quote closes the string early, so JSON.parse throws
+// and the whole record is lost (this silently dropped ~2350 oracle faces,
+// leaving their cards named in English). Valid double-escaping needs three
+// backslashes; add the missing one and retry.
+function parseZhsLine(line) {
+  const twoBackslashesQuote = "\\" + "\\" + '"';
+  const threeBackslashesQuote = "\\" + "\\" + "\\" + '"';
+  const repair = (s) => s.split(twoBackslashesQuote).join(threeBackslashesQuote);
+  try {
+    return JSON.parse(line);
+  } catch (_) {
+    try {
+      return JSON.parse(repair(line));
+    } catch (_) {
+      return null;
+    }
+  }
 }
 
 function score(entry) {
@@ -55,11 +80,11 @@ function loadOracle() {
   const raw = readFileSync(ORACLE_PATH, "utf-8");
   const lines = raw.split("\n").filter((l) => l.trim().length > 0);
   const map = new Map();
+  let dropped = 0;
   for (const line of lines) {
-    let o;
-    try {
-      o = JSON.parse(line);
-    } catch (_) {
+    const o = parseZhsLine(line);
+    if (!o) {
+      dropped++;
       continue;
     }
     const key = String(o.name || "").toLowerCase().trim();
@@ -77,7 +102,7 @@ function loadOracle() {
     const prev = map.get(key);
     if (!prev || score(entry) > score(prev)) map.set(key, entry);
   }
-  console.log(`[oracle] ${map.size} unique names loaded`);
+  console.log(`[oracle] ${map.size} unique names loaded${dropped ? ` (${dropped} unparsable lines skipped)` : ""}`);
   return map;
 }
 
@@ -179,11 +204,11 @@ function loadFlavor() {
   const sigVal = new Map(); // signature -> { f, fn }
   const byName = new Map(); // name -> Set(signature)
   const records = [];
+  let dropped = 0;
   for (const line of lines) {
-    let x;
-    try {
-      x = JSON.parse(line);
-    } catch (_) {
+    const x = parseZhsLine(line);
+    if (!x) {
+      dropped++;
       continue;
     }
     const f = unescapeZhsText(x.translated_flavor_text) || undefined;
@@ -220,7 +245,7 @@ function loadFlavor() {
   }
 
   console.log(
-    `[flavor] ${records.length} entries → ${nameFlavor.size} name-level, ${Object.keys(prints).length} print-level`,
+    `[flavor] ${records.length} entries → ${nameFlavor.size} name-level, ${Object.keys(prints).length} print-level${dropped ? ` (${dropped} unparsable lines skipped)` : ""}`,
   );
   return { nameFlavor, prints };
 }

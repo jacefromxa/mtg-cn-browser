@@ -27,13 +27,13 @@
 
 ## 数据来源
 
-本地数据库当前快照由五个数据源合并构建（37,128 条，35,520 条带规则文本，10,736 条带风味文字；翻译源版本 `data-2026-10-11`）：
+本地数据库当前快照由五个数据源合并构建（37,159 条，36,521 条带规则文本，18,537 条带风味文字；翻译源版本 `data-2026-10-11`）：
 
 | 来源 | 内容 |
 |------|------|
-| [HeliumOctahelide/magic-cards-zhs](https://github.com/HeliumOctahelide/magic-cards-zhs) `zhs_oracle.json`（发布版 tarball） | 社区简中卡名 + 规则文本 + 类别（34,966 个英文牌名）——即 mtgch.com 所用的 MTGZH 数据，本地化后无需运行时请求 |
+| [HeliumOctahelide/magic-cards-zhs](https://github.com/HeliumOctahelide/magic-cards-zhs) `zhs_oracle.json`（发布版 tarball） | 社区简中卡名 + 规则文本 + 类别（37,099 个英文牌名）——即 mtgch.com 所用的 MTGZH 数据，本地化后无需运行时请求。注意：上游 JSONL 中约 2351 行含非法双重转义，构建脚本 `parseZhsLine()` 会在解析失败时补足反斜杠后重试，避免整行数据被丢弃 |
 | 社区名称映射 + 当前 `zhs_oracle.json` 中的新译名 | 最广的社区简中卡名（37,004 条） |
-| 同一 tarball 的 `zhs_flavor.json` | 社区简中**风味文字**与风味名（按印刷版本：系列码 + 编号）。风味随印刷版本变化，因此仅在全部印刷版本一致时并入卡名级字段（11,070 张）；各版本风味不同的重印牌（3,565 个印刷）存进按 `SET/CN` 索引的印刷级表，悬停时按身份取用，绝不串牌 |
+| 同一 tarball 的 `zhs_flavor.json` | 社区简中**风味文字**与风味名（按印刷版本：系列码 + 编号）。风味随印刷版本变化，因此仅在全部印刷版本一致时并入卡名级字段（18,537 张）；各版本风味不同的重印牌（9,791 个印刷）存进按 `SET/CN` 索引的印刷级表，悬停时按身份取用，绝不串牌 |
 | MTGJSON `AtomicCards.json`（当前快照 `2026-10-16`） | 法术力费用、攻防/忠诚度/防御，以及官方中文文本兜底 |
 | Scryfall `is:token`（`scripts/fetch-tokens.mjs` 抓取） | 衍生物 token 的攻防/费用（637 个名称，构建时一次性；MTGJSON 不含 token） |
 
