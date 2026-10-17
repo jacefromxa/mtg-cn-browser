@@ -1,3 +1,6 @@
+# macOS
+.DS_Store
+
 # Uncompressed build artifact (keep only .gz)
 dist/en2zhs.json
 

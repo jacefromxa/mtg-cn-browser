@@ -211,3 +211,38 @@ test("settings dialog includes a flavor text style row", () => {
 
   assert.ok(texts.includes("风味文字"));
 });
+
+test("print-level flavor overrides name-level for a matching printing", () => {
+  const { hooks } = loadHooks();
+  hooks.setPrintsForTest({ "NEO/123": ["印刷风味文字", "印刷风味名"] });
+
+  // set code matched case-insensitively, collector number lower-cased
+  const card = hooks.applyPrintFlavor(
+    { n: "某牌", f: "名字级风味", fn: "名字级名", _src: "local" },
+    { setCode: "neo", cardNumber: "123" },
+  );
+  assert.equal(card.f, "印刷风味文字");
+  assert.equal(card.fn, "印刷风味名");
+});
+
+test("print-level flavor is skipped without identity or a matching print", () => {
+  const { hooks } = loadHooks();
+  hooks.setPrintsForTest({ "NEO/123": ["印刷风味文字"] });
+
+  const noIdentity = hooks.applyPrintFlavor({ n: "某牌", f: "保留" }, null);
+  assert.equal(noIdentity.f, "保留");
+
+  const otherPrint = hooks.applyPrintFlavor(
+    { n: "某牌", f: "保留" },
+    { setCode: "NEO", cardNumber: "999" },
+  );
+  assert.equal(otherPrint.f, "保留");
+});
+
+test("print-level flavor text converts escaped line breaks", () => {
+  const { hooks } = loadHooks();
+  hooks.setPrintsForTest({ "NEO/9": ["先知一言。\\n后世铭记。"] });
+
+  const card = hooks.applyPrintFlavor({ n: "某牌" }, { setCode: "neo", cardNumber: "9" });
+  assert.equal(card.f, "先知一言。\n后世铭记。");
+});

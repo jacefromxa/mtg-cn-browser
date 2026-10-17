@@ -3,7 +3,7 @@
 // @name:zh-CN   万智牌中文悬浮翻译助手
 // @name:en      mtg-cn-browser
 // @namespace    https://play.manabrew.app/
-// @version      1.5.3
+// @version      1.6.0
 // @description  在 Manabrew、MTGGoldfish、MTGDecks.net、Scryfall、EDHREC、Moxfield、MTGTop8、CubeCobra 悬停 MTG 卡牌时显示简体中文翻译浮窗——卡名、类别、规则文本、风味文字、费用、攻防（含 MTG 符号图标）。
 // @description:zh-CN 在 Manabrew、MTGGoldfish、MTGDecks.net、Scryfall、EDHREC、Moxfield、MTGTop8、CubeCobra 悬停万智牌卡牌时显示简体中文翻译浮窗——卡名、类别、规则文本、风味文字、费用（右上角）、攻防（右下角，*/* 形式），MTG 符号图标。
 // @description:en Show Simplified Chinese card info on hover for Manabrew, MTGGoldfish, MTGDecks.net, Scryfall, EDHREC, Moxfield, MTGTop8 and CubeCobra — name, type, rules text, flavor text, cost (top-right), P/T (bottom-right), and MTG mana-symbol icons.
@@ -318,6 +318,7 @@
   }
 
   var zhDB = null;
+  var zhPrints = null; // print-level flavor ("SET/NUM" -> [f, fn]) for reprints
   var dbLoadDone = false;  // true even on failure (unblocks lookup)
   var dbLoadPromise = null;
 
@@ -339,20 +340,24 @@
         var tx = idb.transaction('data', 'readonly');
         var getVer = tx.objectStore('data').get('version');
         var getData = tx.objectStore('data').get('zhdb');
+        var getPrints = tx.objectStore('data').get('zhprints');
         tx.oncomplete = function () {
-          resolve(getData.result && getVer.result ? { version: getVer.result, data: getData.result } : null);
+          resolve(getData.result && getVer.result
+            ? { version: getVer.result, data: getData.result, prints: getPrints.result || null }
+            : null);
         };
         tx.onerror = function () { resolve(null); };
       } catch (_) { resolve(null); }
     });
   }
 
-  function saveDBToIndexedDB(idb, version, data) {
+  function saveDBToIndexedDB(idb, version, data, prints) {
     return new Promise(function (resolve) {
       try {
         var tx = idb.transaction('data', 'readwrite');
         tx.objectStore('data').put(version, 'version');
         tx.objectStore('data').put(data, 'zhdb');
+        if (prints) tx.objectStore('data').put(prints, 'zhprints');
         tx.oncomplete = function () { resolve(); };
         tx.onerror = function () { resolve(); };
       } catch (_) { resolve(); }
@@ -365,22 +370,28 @@
     return m;
   }
 
+  // Restore both the card map and the print-flavor map from a parsed DB object.
+  function adoptDB(parsed) {
+    zhDB = new Map(Object.entries((parsed && parsed.cards) || {}));
+    zhPrints = parsed && parsed.prints ? new Map(Object.entries(parsed.prints)) : null;
+  }
+
   function decompressAndParse(stream, version, idb) {
     try {
       var ds = new DecompressionStream('gzip');
       return new Response(stream.pipeThrough(ds)).text().then(function (json) {
         var parsed = JSON.parse(json);
-        var cards = parsed.cards || {};
-        zhDB = new Map(Object.entries(cards));
-        LOG('DB loaded from network (' + zhDB.size + ' cards)');
-        return saveDBToIndexedDB(idb, version, Array.from(zhDB.entries()));
+        adoptDB(parsed);
+        LOG('DB loaded from network (' + zhDB.size + ' cards' +
+          (zhPrints ? ', ' + zhPrints.size + ' prints' : '') + ')');
+        return saveDBToIndexedDB(idb, version, Array.from(zhDB.entries()),
+          zhPrints ? Array.from(zhPrints.entries()) : null);
       });
     } catch (e) {
       WARN('DecompressionStream not available, using raw JSON fallback');
       // Fallback: try as plain JSON
       return new Response(stream).text().then(function (json) {
-        var parsed = JSON.parse(json);
-        zhDB = new Map(Object.entries(parsed.cards || {}));
+        adoptDB(JSON.parse(json));
         LOG('DB loaded (no decompress) (' + zhDB.size + ' cards)');
       });
     }
@@ -417,6 +428,7 @@
           var etag = resp.headers.get('etag') || 'live';
           if (cached && cached.version === etag) {
             zhDB = dbFromArray(cached.data);
+            zhPrints = cached.prints ? dbFromArray(cached.prints) : null;
             LOG('DB from IndexedDB cache (' + zhDB.size + ' cards)');
             dbLoadDone = true;
             return;
@@ -431,6 +443,7 @@
           WARN('DB fetch failed:', err.message || err);
           if (cached) {
             zhDB = dbFromArray(cached.data);
+            zhPrints = cached.prints ? dbFromArray(cached.prints) : null;
             LOG('Falling back to cached DB (' + zhDB.size + ' cards)');
             dbLoadDone = true;
             return;
@@ -453,7 +466,7 @@
             return new Response(stream).text();
           }
         }).then(function (json) {
-          zhDB = new Map(Object.entries((JSON.parse(json)).cards || {}));
+          adoptDB(JSON.parse(json));
           LOG('DB loaded without IndexedDB (' + zhDB.size + ' cards)');
           dbLoadDone = true;
         });
@@ -736,8 +749,7 @@
     if (zhDB) {
       var local = zhDB.get(key);
       if (local) {
-        var r = entryToCard(local, 'local');
-        return Promise.resolve(r);
+        return Promise.resolve(applyPrintFlavor(entryToCard(local, 'local'), identity));
       }
     }
 
@@ -750,7 +762,7 @@
       return dbLoadPromise.then(function () {
         if (zhDB) {
           var l2 = zhDB.get(key);
-          if (l2) return entryToCard(l2, 'local');
+          if (l2) return applyPrintFlavor(entryToCard(l2, 'local'), identity);
         }
         return queryMtgch(cardName.trim(), identity);
       });
@@ -776,6 +788,21 @@
     if (local.d) r.d = local.d;
     if (local.o) r.o = 1;
     return r;
+  }
+
+  // Overlay print-level flavor for reprints whose flavor varies by set — the
+  // local DB only carries a name-level flavor field when it is identical across
+  // every printing, so reprinting a card never leaks another set's flavor text.
+  function applyPrintFlavor(card, identity) {
+    if (!card || !zhPrints || !identity) return card;
+    var set = String(identity.setCode || '').trim().toUpperCase();
+    var num = String(identity.cardNumber || '').trim().toLowerCase();
+    if (!set || !num) return card;
+    var pf = zhPrints.get(set + '/' + num);
+    if (!pf) return card;
+    if (pf[0]) card.f = normalizeCardText(pf[0]);
+    if (pf[1]) card.fn = normalizeCardText(pf[1]);
+    return card;
   }
 
   // --- Panel creation ------------------------------------------------------
@@ -2550,6 +2577,8 @@
     openSettings: openSettings,
     fetchExactCard: fetchExactCard,
     entryToCard: entryToCard,
+    applyPrintFlavor: applyPrintFlavor,
+    setPrintsForTest: function (obj) { zhPrints = obj ? new Map(Object.entries(obj)) : null; },
     ensurePanel: ensurePanel,
     renderPanel: renderPanel,
     fetchScryfallCard: fetchScryfallCard,
@@ -2596,7 +2625,7 @@
     fetchAndLoadDB();
 
     updateMenuToggles();
-    LOG('v1.5.3 ready — ' + SITE + ': hover a card name or card image for the Simplified Chinese tooltip');
+    LOG('v1.6.0 ready — ' + SITE + ': hover a card name or card image for the Simplified Chinese tooltip');
   }
 
   if (document.readyState === 'loading') {

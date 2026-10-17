@@ -4,7 +4,7 @@
 <h2>功能特性</h2>
 <ul>
   <li><strong>覆盖全部卡牌区域</strong>：Manabrew 战场（预览大图）、手牌、堆叠、牌组选择目录、牌组编辑器，双面牌自动显示当前面的翻译；MTGGoldfish / MTGDecks.net / Scryfall / EDHREC / Moxfield / MTGTop8 / CubeCobra 的牌组页 / 价格页 / 卡查页 / 统计页 / 轮抽列表等悬停卡名或卡图即可。</li>
-  <li><strong>本地数据库优先</strong>：内置约 36,600 张卡牌的简中数据（35,000+ 含完整规则文本），首次加载后存入浏览器缓存；已命中本地的卡牌只在需要按印刷版本补充风味文字时查询 API。</li>
+  <li><strong>本地数据库优先</strong>：内置约 37,100 张卡牌的简中数据（35,500+ 含完整规则文本，10,700+ 含风味文字），首次加载后存入浏览器缓存；风味文字按印刷版本内置（各印刷版本风味不同的重印牌存印刷级表，按系列码 + 编号精确取用），多数卡牌无需再查 API。</li>
   <li><strong>智能 API 回退</strong>：少数未翻译卡牌自动查询 <a href="https://mtgch.com/api/v1/docs">mtgch.com 中文卡查</a>。能拿到卡牌身份（系列码 + 编号）的路径——Manabrew 手牌 / 堆叠 / 封面 / 预览、MTGGoldfish 的 <code>data-card-id</code> + <code>/price/</code> href、MTGDecks 的卡图 URL、Scryfall 卡页 URL <code>/card/{set}/{num}/</code>、MTGTop8 的 <code>AffCard(V)</code> 参数——走<strong>精确端点</strong>单次请求，不会因同名卡模糊匹配而显示错牌；每张牌结果长期缓存，只请求一次。</li>
   <li><strong>本地卡缺失字段自动补齐</strong>：本地数据缺规则文本 / 风味文字 / 费用 / 攻防时，后台按系列码和编号向 API 补齐，已有的本地翻译不被覆盖；精确缓存按印刷版本区分。</li>
   <li><strong>完全可定制的样式</strong>：底色、边框、每个文字区块（卡名 / 英文卡名 / 类别行 / 规则文本 / 风味文字 / 攻防 / 来源脚注）各自的颜色与字号（上限 30px），实时预览。</li>
@@ -55,6 +55,7 @@
 
 <h2>更新日志</h2>
 <ul>
+  <li><strong>v1.6.0</strong> — 把社区简中<strong>风味文字</strong>并入本地库（数据源刷新至 <code>data-2026-10-11</code> / MTGJSON <code>2026-10-16</code>）。风味随印刷版本变化，故印刷版本一致的卡牌并入卡名级（10,700+ 张），各版本风味不同的重印牌建印刷级表（3,500+ 印刷，按系列码 + 编号精确取用），多数悬停不再请求 API 补风味。</li>
   <li><strong>v1.5.3</strong> — 修复 mtgch/API 文本中的字面量 <code>\n</code> 在浮窗中直接显示的问题；规则文字与风味文字统一转换为真实换行，并兼容旧缓存。</li>
   <li><strong>v1.5.2</strong> — 修复 Scryfall 搜索卡图与 MTGGoldfish 纯卡图无法取得系列码/编号的问题；从外层卡牌链接或 <code>data-card-url</code> 恢复印刷身份，支持带字母收藏编号。</li>
   <li><strong>v1.5.1</strong> — 样式设置窗口新增风味文字颜色和字号；设置预览与浮窗使用相同的独立风味样式变量。</li>

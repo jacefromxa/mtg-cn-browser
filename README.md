@@ -27,16 +27,17 @@
 
 ## 数据来源
 
-本地数据库当前快照由四个数据源合并构建（37,128 条，35,520 条带规则文本；翻译源版本 `data-2026-10-11`）：
+本地数据库当前快照由五个数据源合并构建（37,128 条，35,520 条带规则文本，10,736 条带风味文字；翻译源版本 `data-2026-10-11`）：
 
 | 来源 | 内容 |
 |------|------|
 | [HeliumOctahelide/magic-cards-zhs](https://github.com/HeliumOctahelide/magic-cards-zhs) `zhs_oracle.json`（发布版 tarball） | 社区简中卡名 + 规则文本 + 类别（34,966 个英文牌名）——即 mtgch.com 所用的 MTGZH 数据，本地化后无需运行时请求 |
 | 社区名称映射 + 当前 `zhs_oracle.json` 中的新译名 | 最广的社区简中卡名（37,004 条） |
+| 同一 tarball 的 `zhs_flavor.json` | 社区简中**风味文字**与风味名（按印刷版本：系列码 + 编号）。风味随印刷版本变化，因此仅在全部印刷版本一致时并入卡名级字段（11,070 张）；各版本风味不同的重印牌（3,565 个印刷）存进按 `SET/CN` 索引的印刷级表，悬停时按身份取用，绝不串牌 |
 | MTGJSON `AtomicCards.json`（当前快照 `2026-10-16`） | 法术力费用、攻防/忠诚度/防御，以及官方中文文本兜底 |
 | Scryfall `is:token`（`scripts/fetch-tokens.mjs` 抓取） | 衍生物 token 的攻防/费用（637 个名称，构建时一次性；MTGJSON 不含 token） |
 
-少数未翻译卡牌悬停时回退到 [mtgch.com API](https://mtgch.com/api/v1/docs)，结果自动缓存到本地。能拿到卡牌身份（系列码 + 编号）的路径——Manabrew 手牌、堆叠、牌组封面、预览大图，MTGGoldfish 的 `data-card-id` + `/price/` href，MTGDecks 的卡图 URL，Scryfall 卡页 URL `/card/{set}/{num}/`，MTGTop8 的 `AffCard(V)` 参数——未命中本地库时优先走 mtgch **精确端点** `/api/v1/card/{SET}/{CN}`：单次请求即返回全部字段，且按身份精确定位，零"按名模糊搜索"的错牌风险（带后缀编号等 404 场景自动回退到模糊搜索兜底）。该接口的中文风味名和风味文字也会在浮窗中显示；本地数据库命中但缺少风味文字时，同样会按印刷版本在后台补齐。本地已有的卡名/文本/类别不会被覆盖；缺少规则或风味译文的 API 结果缓存 7 天后会重查，避免新补上的译文一直被旧缓存挡住。精确查询的缓存键包含系列码和编号，避免同名重印牌的风味文字串牌。
+少数未翻译卡牌悬停时回退到 [mtgch.com API](https://mtgch.com/api/v1/docs)，结果自动缓存到本地。能拿到卡牌身份（系列码 + 编号）的路径——Manabrew 手牌、堆叠、牌组封面、预览大图，MTGGoldfish 的 `data-card-id` + `/price/` href，MTGDecks 的卡图 URL，Scryfall 卡页 URL `/card/{set}/{num}/`，MTGTop8 的 `AffCard(V)` 参数——未命中本地库时优先走 mtgch **精确端点** `/api/v1/card/{SET}/{CN}`：单次请求即返回全部字段，且按身份精确定位，零"按名模糊搜索"的错牌风险（带后缀编号等 404 场景自动回退到模糊搜索兜底）。该接口的中文风味名和风味文字也会在浮窗中显示；本地数据库命中但缺少风味文字时（且该印刷版本不在本地风味表内），同样会按印刷版本在后台补齐。本地已有的卡名/文本/类别不会被覆盖；缺少规则或风味译文的 API 结果缓存 7 天后会重查，避免新补上的译文一直被旧缓存挡住。精确查询的缓存键包含系列码和编号，避免同名重印牌的风味文字串牌。
 
 MTG 符号图标由 [mana-font](https://mana.andrewgioia.com/) 提供（CDN 加载，浏览器缓存）。
 
@@ -55,6 +56,7 @@ Tampermonkey/Violentmonkey 菜单 → **⚙ 样式设置** 打开设置弹窗，
 # 需要手动准备数据源（data/ 已被 gitignore）：
 #   data/magic-cards-zhs-oracle.json   # magic-cards-zhs 最新发布版 tarball 中的 zhs_oracle.json
 #   data/magic-cards-zhs-names.json    # 广覆盖名称映射，并并入当前 oracle 的新译名
+#   data/magic-cards-zhs-flavor.json   # 同一 tarball 中的 zhs_flavor.json（风味文字 / 风味名，按印刷版本）
 #   data/AtomicCards.json.gz           # 来自 MTGJSON；与翻译源分别更新
 #   data/scryfall-tokens.json          # node scripts/fetch-tokens.mjs（可选，token 攻防）
 node scripts/build-zhs-db.mjs

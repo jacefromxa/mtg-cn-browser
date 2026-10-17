@@ -25,10 +25,17 @@ const DATA_DIR = path.join(ROOT, "data");
 //   D. scryfall-tokens.json — Scryfall token cards (scripts/fetch-tokens.mjs).
 //      AtomicCards excludes tokens, so without this the local DB has token
 //      names + text but no P/T. Tiny (~600 names) and build-time only.
+//   E. magic-cards-zhs-flavor.json — community zh flavor text / flavor names
+//      (zhs_flavor.json from the release tarball), keyed by printing (set +
+//      collector number). Baked in so most hovers show flavor without a runtime
+//      mtgch request. Flavor belongs to a printing, so only cards whose flavor
+//      is identical across every printing get a name-level field; reprints with
+//      differing flavor go into a print-level map keyed by SET/NUM.
 const ORACLE_PATH = path.join(DATA_DIR, "magic-cards-zhs-oracle.json");
 const NAMES_PATH = path.join(DATA_DIR, "magic-cards-zhs-names.json");
 const ATOMIC_PATH = path.join(DATA_DIR, "AtomicCards.json.gz");
 const TOKENS_PATH = path.join(DATA_DIR, "scryfall-tokens.json");
+const FLAVOR_PATH = path.join(DATA_DIR, "magic-cards-zhs-flavor.json");
 const OUT_PATH = path.join(DIST_DIR, "en2zhs.json.gz");
 
 // magic-cards-zhs double-escapes line breaks: the JSON carries the two
@@ -153,9 +160,84 @@ function loadTokens() {
   }
 }
 
-function merge(names, release, oracle, atomic, tokens) {
+// E: magic-cards-zhs-flavor.json — JSONL, one flavor entry per printing.
+//   name = printed English name, set + collector_number = printing identity,
+//   translated_flavor_text / translated_flavor_name = Simplified Chinese.
+// Returns { nameFlavor, prints }:
+//   nameFlavor: name -> { f, fn } — only for names whose flavor is identical
+//     across every printing (safe to attach at the name level).
+//   prints: "SET/NUM" -> [f, fn?] — for names whose flavor varies by printing.
+function loadFlavor() {
+  let raw;
+  try {
+    raw = readFileSync(FLAVOR_PATH, "utf-8");
+  } catch (_) {
+    console.log("[flavor] magic-cards-zhs-flavor.json missing — flavor skipped");
+    return { nameFlavor: new Map(), prints: {} };
+  }
+  const lines = raw.split("\n").filter((l) => l.trim().length > 0);
+  const sigVal = new Map(); // signature -> { f, fn }
+  const byName = new Map(); // name -> Set(signature)
+  const records = [];
+  for (const line of lines) {
+    let x;
+    try {
+      x = JSON.parse(line);
+    } catch (_) {
+      continue;
+    }
+    const f = unescapeZhsText(x.translated_flavor_text) || undefined;
+    const fn = x.translated_flavor_name || undefined;
+    if (!f && !fn) continue;
+    const sig = (f || "") + "\u0000" + (fn || "");
+    if (!sigVal.has(sig)) sigVal.set(sig, { f, fn });
+    const name = String(x.name || "").toLowerCase().trim();
+    if (name) {
+      if (!byName.has(name)) byName.set(name, new Set());
+      byName.get(name).add(sig);
+    }
+    records.push({
+      name,
+      key: String(x.set || "").toUpperCase().trim() + "/" + String(x.collector_number || "").trim().toLowerCase(),
+      set: String(x.set || "").toUpperCase().trim(),
+      num: String(x.collector_number || "").trim().toLowerCase(),
+      sig,
+    });
+  }
+
+  const nameFlavor = new Map();
+  const ambiguous = new Set();
+  for (const [name, sigs] of byName) {
+    if (sigs.size === 1) nameFlavor.set(name, sigVal.get(sigs.values().next().value));
+    else ambiguous.add(name);
+  }
+
+  const prints = {};
+  for (const r of records) {
+    if (!r.set || !r.num || !ambiguous.has(r.name)) continue;
+    const v = sigVal.get(r.sig);
+    prints[r.set + "/" + r.num] = v.fn ? [v.f, v.fn] : [v.f];
+  }
+
+  console.log(
+    `[flavor] ${records.length} entries → ${nameFlavor.size} name-level, ${Object.keys(prints).length} print-level`,
+  );
+  return { nameFlavor, prints };
+}
+
+// Attach a name-level flavor field when the card's flavor is print-invariant.
+function applyNameFlavor(entry, key, nameFlavor) {
+  const nf = nameFlavor.get(key);
+  if (!nf) return;
+  if (nf.f) entry.f = nf.f;
+  if (nf.fn) entry.fn = nf.fn;
+}
+
+function merge(names, release, oracle, atomic, tokens, flavor) {
+  const nameFlavor = (flavor && flavor.nameFlavor) || new Map();
   let withText = 0;
   let nameOnly = 0;
+  let withFlavor = 0;
   const merged = {};
 
   for (const [enName, zhName] of Object.entries(names)) {
@@ -179,6 +261,7 @@ function merge(names, release, oracle, atomic, tokens) {
     else if (at && at.zhType) entry.y = at.zhType;
 
     copyStats(at, entry);
+    applyNameFlavor(entry, key, nameFlavor);
     merged[key] = entry;
   }
 
@@ -200,6 +283,7 @@ function merge(names, release, oracle, atomic, tokens) {
     if (or.zhType) entry.y = or.zhType;
     else if (at && at.zhType) entry.y = at.zhType;
     copyStats(at, entry);
+    applyNameFlavor(entry, key, nameFlavor);
     merged[key] = entry;
   }
 
@@ -215,6 +299,7 @@ function merge(names, release, oracle, atomic, tokens) {
     }
     if (at.zhType) entry.y = at.zhType;
     copyStats(at, entry);
+    applyNameFlavor(entry, key, nameFlavor);
     merged[key] = entry;
   }
 
@@ -235,32 +320,43 @@ function merge(names, release, oracle, atomic, tokens) {
   }
   console.log(`[tokens] enriched ${tokenEnriched} DB entries with token stats`);
 
+  for (const key in merged) {
+    if (merged[key].f || merged[key].fn) withFlavor++;
+  }
+  const prints = (flavor && flavor.prints) || {};
+
   return {
     _meta: {
-      source: "HeliumOctahelide/magic-cards-zhs (oracle ⊕ names) ⊕ MTGJSON AtomicCards",
+      source: "HeliumOctahelide/magic-cards-zhs (oracle ⊕ names ⊕ flavor) ⊕ MTGJSON AtomicCards",
       release,
       total: Object.keys(merged).length,
+      nameFlavor: nameFlavor.size,
+      printFlavor: Object.keys(prints).length,
     },
     cards: merged,
-    stats: { withText, nameOnly },
+    prints,
+    stats: { withText, nameOnly, withFlavor },
   };
 }
 
 async function main() {
   await mkdir(DIST_DIR, { recursive: true });
 
-  console.log("Building zh database (v2 — oracle ⊕ names ⊕ atomic ⊕ tokens)…\n");
+  console.log("Building zh database (v2 — oracle ⊕ names ⊕ flavor ⊕ atomic ⊕ tokens)…\n");
   const [{ names, release }, oracle, atomic] = await Promise.all([
     loadNames(),
     Promise.resolve(loadOracle()),
     loadAtomic(),
   ]);
   const tokens = loadTokens();
+  const flavor = loadFlavor();
 
-  const db = merge(names, release, oracle, atomic, tokens);
+  const db = merge(names, release, oracle, atomic, tokens, flavor);
   console.log(
     `[merge] ${Object.keys(db.cards).length} entries: ` +
-      `${db.stats.withText} with text, ${db.stats.nameOnly} name-only`
+      `${db.stats.withText} with text, ${db.stats.nameOnly} name-only, ` +
+      `${db.stats.withFlavor} with name-level flavor; ` +
+      `${Object.keys(db.prints).length} print-level flavors`
   );
 
   // Sanity check a few name-only cards from v1 that should now have text.
