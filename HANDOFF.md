@@ -46,7 +46,7 @@
 | 本次更新 | v1.5.3 | 修复 mtgch/API 文本中的字面量 `\n` 在浮窗中直接显示的问题；规则文字与风味文字统一转换为真实换行，并兼容旧缓存 |
 | 本次更新 | v1.6.0 | 数据源刷新至 `data-2026-10-11` / MTGJSON `2026-10-16`；把 `zhs_flavor.json` 并入本地库：卡名级风味（印刷版本一致的 11,070 张，名字-only 路径也命中）+ 印刷级风味表（`prints`，3,565 个不同风味的印刷版本，按 `SET/CN` 索引，身份路径按印刷版本精确取用），多数悬停不再请求 mtgch 补风味 |
 
-**Greasy Fork**：591633 当前仍发布 v1.4.0；旧脚本 590313 已删除（redirect → 591633）。本次含脚本改动（v1.6.0），需在 Greasy Fork 重新发布脚本，用户才会用到本地风味；数据库经 GitHub Raw + ETag 自动更新，无需重装。
+**Greasy Fork**：591633 已于 2026-10-17 由 v1.4.0 直接更新发布 **v1.6.0**（脚本本体 + 附加信息/描述一并同步，changelog 填 v1.6.0）；旧脚本 590313 已删除（redirect → 591633）。数据库经 GitHub Raw + ETag 自动更新，无需重装。
 
 ## 四、仓库结构
 
@@ -89,4 +89,4 @@ dist/en2zhs.json.gz          # 提交的数据库（GitHub Raw 提供）
 
 ## 八、发布通道
 
-GitHub Raw `main` 同时提供脚本与数据库。推送 `dist/en2zhs.json.gz` 后，脚本会在后续页面加载时按 ETag 更新浏览器 IndexedDB（本次数据库新增 `prints` 印刷级风味表，旧缓存会因 ETag 变化自动重下）。Greasy Fork 591633 当前仍为 v1.4.0；本次含脚本改动（v1.6.0），需在 Greasy Fork 重新发布脚本，用户才能用到本地风味。
+GitHub Raw `main` 同时提供脚本与数据库。推送 `dist/en2zhs.json.gz` 后，脚本会在后续页面加载时按 ETag 更新浏览器 IndexedDB（本次数据库新增 `prints` 印刷级风味表，旧缓存会因 ETag 变化自动重下）。Greasy Fork 591633 已于 2026-10-17 发布 v1.6.0（含本地风味），GitHub Raw 与 Greasy Fork 两个通道均为最新。
